@@ -94,8 +94,20 @@ h1,h2,h3{font-family:var(--f-display);text-wrap:balance;margin:0;letter-spacing:
 .ev-head .date{color:var(--muted);font-size:14px}
 .date::first-letter{text-transform:uppercase}
 .back{width:48px;height:48px;border-radius:12px;border:1.5px solid var(--line);background:var(--surface);font-size:22px;flex:none}
-.tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;background:var(--surface-2);padding:5px;border-radius:14px;margin-bottom:16px;position:sticky;top:env(safe-area-inset-top,0px);z-index:5}
-.tabs button{min-height:48px;border:0;border-radius:10px;background:transparent;font-weight:700;color:var(--muted)}
+.tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;background:var(--surface-2);padding:5px;border-radius:14px;margin-bottom:16px;position:sticky;top:env(safe-area-inset-top,0px);z-index:5}
+.tabs button{min-height:48px;border:0;border-radius:10px;background:transparent;font-weight:700;color:var(--muted);font-size:15px;line-height:1.15;padding:4px 2px}
+.exp-form{display:grid;gap:10px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chips button{min-height:40px;padding:0 12px;border-radius:999px;border:1.5px solid var(--line);background:var(--bg);font-weight:600;font-size:14px}
+.exp-row{display:grid;grid-template-columns:minmax(0,1fr) 140px auto;gap:10px;align-items:end}
+.exp-row .field input{min-height:52px}
+.exp-list{display:grid;margin-top:4px}
+.exp-item{display:grid;grid-template-columns:minmax(0,1fr) auto 44px;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.exp-item b{font-weight:600}
+.exp-total{display:flex;justify-content:space-between;align-items:baseline;padding-top:12px;font-weight:800;font-size:18px}
+.kpi.net .v{color:var(--ok)}
+.kpi.net.neg .v{color:var(--danger)}
+@media (max-width:560px){.exp-row{grid-template-columns:1fr 1fr}.exp-row .btn{grid-column:1/-1}.tabs button{font-size:13.5px}}
 .tabs button[aria-selected="true"]{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
 body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bg)}
 
@@ -467,8 +479,8 @@ function summaryOf(eid,e){
 
 function viewEvent(){
   const e=S.events[ui.eid]; const nb=activeSales(e.id).length;
-  const tabs=[['vente','Vente'],['ventes','Ventes ('+nb+')'],['bilan',e.closed?'Bilan':'Bilan / Clôture']];
-  let body = ui.tab==='ventes'?tabSales(e):ui.tab==='bilan'?tabBilan(e):tabVente(e);
+  const tabs=[['vente','Vente'],['ventes','Ventes ('+nb+')'],['depenses','Dépenses'+((e.expenses||[]).length?' ('+e.expenses.length+')':'')],['bilan',e.closed?'Bilan':'Bilan / Clôture']];
+  let body = ui.tab==='ventes'?tabSales(e):ui.tab==='bilan'?tabBilan(e):ui.tab==='depenses'?tabExpenses(e):tabVente(e);
   return `<div class="ev-head"><button class="back" data-a="home" aria-label="Retour aux manifestations">←</button>
      <div class="t"><h1>${esc(e.name)}</h1><div class="date">${esc(longDate(e.date))}</div></div>
      <span class="pill ${e.closed?'closed':''}">${e.closed?'Journée clôturée':'En cours'}</span></div>
@@ -554,9 +566,30 @@ function stats(eid){
   const prods=Object.values(map).sort((a,b)=>{const ia=order.indexOf(a.key),ib=order.indexOf(b.key);return (ia<0?999:ia)-(ib<0?999:ib)});
   return {ss,total,pay,multi,prods,items:prods.reduce((t,p)=>t+p.qty,0)};
 }
+function expTotal(e){return (e.expenses||[]).reduce((t,x)=>t+(x.amount||0),0)}
+const EXP_CHIPS=['Emplacement','Carburant','Repas','Fournitures','Emballages','Autre'];
+function tabExpenses(e){
+  const xs=(e.expenses||[]).slice().sort((a,b)=>a.createdAt-b.createdAt);
+  return `<div class="bilan">
+    <section class="card"><h2>Ajouter une dépense</h2>
+      <form class="exp-form" id="expForm" autocomplete="off">
+        <div class="chips">${EXP_CHIPS.map(c=>`<button type="button" data-a="expChip" data-v="${esc(c)}">${esc(c)}</button>`).join('')}</div>
+        <div class="exp-row">
+          <label class="field"><span>Libellé</span><input id="expLabel" type="text" placeholder="Ex. Emplacement du marché" value="${esc(ui.expLabel||'')}"></label>
+          <label class="field"><span>Montant (€)</span><input id="expAmt" type="text" inputmode="decimal" placeholder="0,00" value="${esc(ui.expAmt||'')}"></label>
+          <button class="btn primary" type="submit" style="min-height:52px">Ajouter</button>
+        </div>
+        <p class="np-err" id="expErr"></p>
+      </form></section>
+    <section class="card"><h2>Dépenses de la journée</h2>
+      ${xs.length?`<div class="exp-list">${xs.map(x=>`<div class="exp-item"><div><b>${esc(x.label)}</b><div class="l-meta">${hhmm(x.createdAt)}</div></div><span class="num" style="font-weight:700">${eur(x.amount)}</span><button class="x" data-a="askExpDel" data-id="${esc(x.id)}" aria-label="Supprimer la dépense">×</button></div>`).join('')}</div>
+      <div class="exp-total"><span>Total des dépenses</span><span class="num">${eur(expTotal(e))}</span></div>`
+      :'<p class="l-meta" style="margin:0">Aucune dépense pour cette manifestation. Ajoutez par exemple l’emplacement ou le carburant.</p>'}
+    </section></div>`;
+}
 function tabBilan(e){
   const st=stats(e.id); const maxQ=Math.max(1,...st.prods.map(p=>p.qty));
-  const avg=st.ss.length?Math.round(st.total/st.ss.length):0;
+  const avg=st.ss.length?Math.round(st.total/st.ss.length):0; const dep=expTotal(e);
   const head = e.closed
     ? `<div class="closed-banner">Journée clôturée ${e.closedAt?'le '+new Date(e.closedAt).toLocaleDateString('fr-FR')+' à '+hhmm(e.closedAt):''}</div>`
     : `<div class="card" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;justify-content:space-between"><div><h2 style="margin:0">Bilan provisoire</h2><div class="l-meta">La journée est encore ouverte. Clôturez-la en fin de marché.</div></div><button class="btn primary" data-a="askClose" ${st.ss.length?'':'disabled'}>Clôturer la journée</button></div>`;
@@ -565,6 +598,10 @@ function tabBilan(e){
       <div class="kpi main"><div class="eyebrow">Total des ventes TTC</div><div class="v num">${M(st.total)}</div><div class="s num">${unlocked?`HT ${eur(ht(st.total))} · TVA 5,5 % ${eur(st.total-ht(st.total))}`:'Saisissez le code pour afficher'}</div></div>
       <div class="kpi"><div class="eyebrow">Ventes</div><div class="v num">${st.ss.length}</div><div class="s">${st.items} article${st.items>1?'s':''}</div></div>
       <div class="kpi"><div class="eyebrow">Panier moyen</div><div class="v num">${M(avg)}</div><div class="s">par vente</div></div>
+    </div>
+    <div class="kpis" style="grid-template-columns:1fr 1fr">
+      <div class="kpi"><div class="eyebrow">Dépenses</div><div class="v num">${M(dep)}</div><div class="s">${(e.expenses||[]).length} dépense${(e.expenses||[]).length>1?'s':''} · <button class="link" style="padding:0;min-height:0" data-a="tab" data-tab="depenses">voir</button></div></div>
+      <div class="kpi net ${unlocked&&st.total-dep<0?'neg':''}"><div class="eyebrow">Résultat net</div><div class="v num">${M(st.total-dep)}</div><div class="s">ventes TTC moins dépenses</div></div>
     </div>
     <div class="two">
       <section class="card"><h2>Par mode de règlement</h2>${st.multi?`<p class="l-meta" style="margin:-6px 0 6px">dont ${st.multi} vente${st.multi>1?'s':''} en paiement multiple, réparties sur chaque mode</p>`:''}${st.pay.map(p=>`<div class="payrow"><div><b>${p.m}</b><span class="n">${p.count} vente${p.count>1?'s':''}</span></div>
@@ -669,6 +706,9 @@ const A = {
   pay(t){const d=getDraft(ui.eid); d.pay=t.dataset.m; if(d.pay!=='Espèces') d.received=''; if(d.pay===MULTI&&!d.split) d.split={}; persistDrafts(); render()},
   splitRest(t){const d=getDraft(ui.eid); const m=t.dataset.m; d.split=d.split||{}; const others=splitSum(d)-cents(d.split[m]); const r=linesTotal(d.lines)-others; d.split[m]=r>0?(r/100).toFixed(2).replace('.',','):''; persistDrafts(); render()},
   recv(t){const d=getDraft(ui.eid); d.received=t.dataset.v; persistDrafts(); render()},
+  expChip(t){ui.expLabel=t.dataset.v; const i=document.getElementById('expLabel'); if(i){i.value=t.dataset.v; const a=document.getElementById('expAmt'); if(a) a.focus()}},
+  askExpDel(t){const e=S.events[ui.eid]; const x=(e.expenses||[]).find(x=>x.id===t.dataset.id); if(!x) return; openSheet(confirmHtml('Supprimer cette dépense ?',`${x.label} : ${eur(x.amount)}`,'expDel','Supprimer','danger',x.id))},
+  expDel(t){if(!guard())return; const e=S.events[ui.eid]; e.expenses=(e.expenses||[]).filter(x=>x.id!==t.dataset.id); e.updatedAt=Date.now(); markPending('e:'+e.id); closeSheet(); render(); toast('Dépense supprimée')},
   askClear(){openSheet(confirmHtml('Vider la vente ?','Tous les produits de la vente en cours seront retirés.','clear','Vider','danger'))},
   clear(){if(!guard())return; drafts[ui.eid]={lines:[],pay:null,received:''}; persistDrafts(); closeSheet(); render()},
   checkout(){
@@ -713,9 +753,9 @@ const A = {
     eventSales(e.id).forEach(s=>s.lines.forEach(l=>rows.push([s.number,hhmm(s.createdAt),s.cancelled?'Annulée':'Payée',payLabel(s),catOf(products().find(x=>x.id===l.pid)||{name:l.name}),l.name,l.weight||'',eu(cents(l.price)),l.qty,eu(lineTotal(l))])));
     const ws1=X.utils.aoa_to_sheet(rows); money(X,ws1,[7,9],1); ws1['!cols']=[{wch:7},{wch:7},{wch:9},{wch:30},{wch:20},{wch:32},{wch:8},{wch:14},{wch:9},{wch:14}];
     const b=[['Manifestation',e.name],['Date',longDate(e.date)],['Statut',e.closed?'Journée clôturée':'Journée ouverte'],[],
-      ['Total des ventes TTC',eu(st.total)],['Total HT',eu(ht(st.total))],['TVA 5,5 %',eu(st.total-ht(st.total))],['Nombre de ventes',st.ss.length],['Articles vendus',st.items],['Panier moyen',eu(avg)],[],
+      ['Total des ventes TTC',eu(st.total)],['Total HT',eu(ht(st.total))],['TVA 5,5 %',eu(st.total-ht(st.total))],['Nombre de ventes',st.ss.length],['Articles vendus',st.items],['Panier moyen',eu(avg)],['Dépenses',eu(expTotal(e))],['Résultat net (ventes TTC − dépenses)',eu(st.total-expTotal(e))],[],
       ['Mode de règlement','Ventes','Montant']];
-    const moneyCells=[[4,1],[5,1],[6,1],[9,1]];
+    const moneyCells=[[4,1],[5,1],[6,1],[9,1],[10,1],[11,1]];
     st.pay.forEach(p=>{b.push([p.m,p.count,eu(p.total)]); moneyCells.push([b.length-1,2])});
     if(st.multi) b.push([`dont ${st.multi} vente(s) en paiement multiple`]);
     b.push([],['Produit','Quantité','Montant']);
@@ -725,6 +765,8 @@ const A = {
     b.push(['TOTAL',st.items,eu(st.total)]); moneyCells.push([b.length-1,2]);
     const ws2=X.utils.aoa_to_sheet(b); moneyCells.forEach(([r,c])=>{const a=X.utils.encode_cell({r,c}); if(ws2[a]) ws2[a].z='#,##0.00 €'}); ws2['!cols']=[{wch:40},{wch:12},{wch:14}];
     const wb=X.utils.book_new(); X.utils.book_append_sheet(wb,ws2,'Bilan'); X.utils.book_append_sheet(wb,ws1,'Ventes');
+    const ex=[['Heure','Dépense','Montant']]; (e.expenses||[]).slice().sort((a,b)=>a.createdAt-b.createdAt).forEach(x=>ex.push([hhmm(x.createdAt),x.label,eu(x.amount)])); ex.push(['','TOTAL',eu(expTotal(e))]);
+    const ws3=X.utils.aoa_to_sheet(ex); money(X,ws3,[2],1); ws3['!cols']=[{wch:8},{wch:36},{wch:14}]; X.utils.book_append_sheet(wb,ws3,'Dépenses');
     const out=X.write(wb,{bookType:'xlsx',type:'array'});
     const name=(e.date+' '+e.name).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^A-Za-z0-9 _-]/g,'').trim().replace(/\s+/g,'-')+'.xlsx';
     try{ await downloads.save({filename:name,data:new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})}); }catch(err){ toast('Le fichier n’a pas été enregistré') }
@@ -751,12 +793,19 @@ document.addEventListener('input',ev=>{
   if(t.id==='evDate'){ui.newDate=t.value;return}
   const k=t.dataset.in;
   if(k==='price'){const l=findLine(t.dataset.k); if(l){l.price=t.value; t.classList.toggle('bad',cents(l.price)<=0); persistDrafts(); updateTotals()}}
+  else if(t.id==='expLabel'){ui.expLabel=t.value}
+  else if(t.id==='expAmt'){ui.expAmt=t.value}
   else if(k==='split'){const d=getDraft(ui.eid); d.split=d.split||{}; d.split[t.dataset.m]=t.value; persistDrafts(); updateTotals()}
   else if(k==='received'){getDraft(ui.eid).received=t.value; persistDrafts(); updateTotals()}
   else if(k==='pe'){const p=ui.editCat[+t.dataset.i]; const f=t.dataset.f;
     if(f==='free'){p.free=t.checked; if(p.free)p.price=null; else p.price=0; render()} else p[f]=t.value}
 });
 document.addEventListener('submit',ev=>{
+  if(ev.target.id==='expForm'){ ev.preventDefault(); const e=S.events[ui.eid]; if(!e) return;
+    const label=(ui.expLabel||'').trim(), amount=cents(ui.expAmt); const err=document.getElementById('expErr');
+    if(!label){err.textContent='Indiquez un libellé';return} if(amount<=0){err.textContent='Indiquez un montant';return}
+    const now=Date.now(); e.expenses=(e.expenses||[]).concat([{id:uid(),label,amount,createdAt:now}]); e.updatedAt=now; markPending('e:'+e.id);
+    ui.expLabel=''; ui.expAmt=''; render(); toast(`Dépense ajoutée : ${label} ${eur(amount)}`); return }
   if(ev.target.id==='npForm'){ ev.preventDefault();
     const g=id=>document.getElementById(id); const name=g('np-name').value.trim(); const free=g('np-free').checked; const price=cents(g('np-price').value);
     if(!name){openSheetKeep(newProdHtml('Indiquez le nom du produit'));return}
