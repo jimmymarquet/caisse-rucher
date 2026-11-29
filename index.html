@@ -438,7 +438,7 @@ function renderSync(){
 /* ---------- views ---------- */
 function render(){
   const m=document.getElementById('main');
-  if(ui.view==='event' && S.events[ui.eid]) m.innerHTML=viewEvent();
+  if(ui.view==='event' && S.events[ui.eid] && !S.events[ui.eid].deleted) m.innerHTML=viewEvent();
   else if(ui.view==='products') m.innerHTML=viewProducts();
   else { ui.view='home'; m.innerHTML=viewHome() }
   persistUi(); renderSync();
@@ -450,7 +450,7 @@ function renderSoft(){ // re-render unless the user is typing in a field
 }
 
 function viewHome(){
-  const evs=Object.values(S.events).sort((a,b)=>(b.date||'').localeCompare(a.date||'')||(b.createdAt-a.createdAt));
+  const evs=Object.values(S.events).filter(e=>!e.deleted).sort((a,b)=>(b.date||'').localeCompare(a.date||'')||(b.createdAt-a.createdAt));
   const list = evs.length ? `<div class="ev-list">${evs.map(e=>{
       const sm=summaryOf(e.id,e);
       return `<button class="ev" data-a="open" data-id="${esc(e.id)}">
@@ -611,7 +611,7 @@ function tabBilan(e){
           return `<tr class="cat-row"><td>${esc(c)}</td><td class="r num">${q}</td><td class="r num">${M(t)}</td></tr>`+ps.map(p=>`<tr><td>${esc(p.name)}${p.weight?` <span class="l-meta">${esc(p.weight)}</span>`:''}</td><td class="r num"><span class="qty-bar" style="width:${Math.max(4,Math.round(p.qty/maxQ*48))}px"></span>${p.qty}</td><td class="r num">${M(p.total)}</td></tr>`).join('')}).join('')}
         </tbody><tfoot><tr><td>Total</td><td class="r num">${st.items}</td><td class="r num">${M(st.total)}</td></tr></tfoot></table></div>`:'<p class="l-meta">Aucune vente pour l’instant.</p>'}</section>
     </div>
-    <div class="bilan-actions">${downloads?`<button class="btn" data-a="xlsx" ${st.ss.length?'':'disabled'}>Exporter en Excel</button>`:''}${e.closed?'<button class="btn" data-a="askReopen">Rouvrir la journée</button>':''}</div>
+    <div class="bilan-actions">${downloads?`<button class="btn" data-a="xlsx" ${st.ss.length?'':'disabled'}>Exporter en Excel</button>`:''}${e.closed?'<button class="btn" data-a="askReopen">Rouvrir la journée</button>':''}<span style="flex:1"></span><button class="btn ghost" style="color:var(--danger)" data-a="askDelEvent">Supprimer la manifestation</button></div>
   </div>`;
 }
 
@@ -709,6 +709,15 @@ const A = {
   expChip(t){ui.expLabel=t.dataset.v; const i=document.getElementById('expLabel'); if(i){i.value=t.dataset.v; const a=document.getElementById('expAmt'); if(a) a.focus()}},
   askExpDel(t){const e=S.events[ui.eid]; const x=(e.expenses||[]).find(x=>x.id===t.dataset.id); if(!x) return; openSheet(confirmHtml('Supprimer cette dépense ?',`${x.label} : ${eur(x.amount)}`,'expDel','Supprimer','danger',x.id))},
   expDel(t){if(!guard())return; const e=S.events[ui.eid]; e.expenses=(e.expenses||[]).filter(x=>x.id!==t.dataset.id); e.updatedAt=Date.now(); markPending('e:'+e.id); closeSheet(); render(); toast('Dépense supprimée')},
+  askDelEvent(){const e=S.events[ui.eid]; if(!e) return; const n=eventSales(e.id).length, x=(e.expenses||[]).length;
+    if(n && !unlocked){pin='';openSheet(pinHtml('Code requis pour supprimer une manifestation avec des ventes'));return}
+    openSheet(`<h3>Supprimer « ${esc(e.name)} » ?</h3><p class="sub">${n?`Ses ${n} vente${n>1?'s':''}`:'Aucune vente'}${x?` et ${x} dépense${x>1?'s':''}`:''} seront effacées définitivement. Pensez à exporter en Excel avant si vous voulez garder une trace.</p>
+      <div class="sheet-actions"><button class="btn" data-a="closeSheet">Annuler</button><button class="btn danger" data-a="delEvent">Supprimer définitivement</button></div>`)},
+  delEvent(){if(!guard())return; const e=S.events[ui.eid]; if(!e) return;
+    Object.values(S.sales).forEach(s=>{if(s.eventId===e.id){delete S.sales[s.id]; delete S.pending['s:'+s.id]}});
+    delete drafts[e.id]; persistDrafts();
+    e.deleted=true; e.expenses=[]; e.updatedAt=Date.now(); markPending('e:'+e.id);
+    const name=e.name; closeSheet(); ui.view='home'; ui.eid=null; render(); scrollTo(0,0); toast(`« ${name} » supprimée`)},
   askClear(){openSheet(confirmHtml('Vider la vente ?','Tous les produits de la vente en cours seront retirés.','clear','Vider','danger'))},
   clear(){if(!guard())return; drafts[ui.eid]={lines:[],pay:null,received:''}; persistDrafts(); closeSheet(); render()},
   checkout(){
