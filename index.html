@@ -89,7 +89,7 @@ h1,h2,h3{font-family:var(--f-display);text-wrap:balance;margin:0;letter-spacing:
 
 /* event */
 .ev-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
-.ev-head .t{flex:1;min-width:0}
+.ev-head .t{flex:1 1 200px;min-width:0}
 .ev-head h1{font-size:24px;line-height:1.15}
 .ev-head .date{color:var(--muted);font-size:14px}
 .date::first-letter{text-transform:uppercase}
@@ -483,7 +483,8 @@ function viewEvent(){
   let body = ui.tab==='ventes'?tabSales(e):ui.tab==='bilan'?tabBilan(e):ui.tab==='depenses'?tabExpenses(e):tabVente(e);
   return `<div class="ev-head"><button class="back" data-a="home" aria-label="Retour aux manifestations">←</button>
      <div class="t"><h1>${esc(e.name)}</h1><div class="date">${esc(longDate(e.date))}</div></div>
-     <span class="pill ${e.closed?'closed':''}">${e.closed?'Journée clôturée':'En cours'}</span></div>
+     <span class="pill ${e.closed?'closed':''}">${e.closed?'Journée clôturée':'En cours'}</span>
+     <button class="btn small ghost" style="color:var(--danger);border-color:var(--danger)" data-a="askDelEvent" aria-label="Supprimer la manifestation">🗑 Supprimer</button></div>
    <nav class="tabs" role="tablist">${tabs.map(([k,l])=>`<button role="tab" data-a="tab" data-tab="${k}" aria-selected="${ui.tab===k}">${esc(l)}</button>`).join('')}</nav>
    ${body}`;
 }
