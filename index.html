@@ -420,8 +420,13 @@ function subscribeSales(eid){
 async function initDb(){
   db=null; downloads=LOCAL_DL; syncState='local'; renderSync();
   try{ if(navigator.storage&&navigator.storage.persist) await navigator.storage.persist() }catch(e){}
-  if('serviceWorker' in navigator && window.isSecureContext && location.protocol!=='file:'){ try{ navigator.serviceWorker.register('sw.js') }catch(e){} }
+  if('serviceWorker' in navigator && window.isSecureContext && location.protocol!=='file:'){ try{
+    const had=!!navigator.serviceWorker.controller; let done=false;
+    navigator.serviceWorker.addEventListener('controllerchange',()=>{ if(had&&!done){done=true; location.reload()} });
+    const reg=await navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}); reg.update();
+  }catch(e){} }
 }
+const APP_VERSION='5 (29/11)';
 const LOCAL_DL={save:async({filename,data})=>{const blob=data instanceof Blob?data:new Blob([data],{type:'application/octet-stream'}); const u=URL.createObjectURL(blob);
   const a=document.createElement('a'); a.href=u; a.download=filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(u),5000); return {status:'saved'}}};
 function renderSync(){
@@ -469,6 +474,7 @@ function viewHome(){
     <section class="card"><div class="eyebrow">Sauvegarde</div><h2 style="font-size:20px;margin:2px 0 6px">Vos données sont sur cet appareil</h2>
       <p class="l-meta" style="margin:0 0 12px">Téléchargez une sauvegarde après chaque marché, et gardez-la sur un autre support. Elle permet aussi de transférer vos ventes et produits vers un autre appareil.</p>
       <div class="bilan-actions"><button class="btn" data-a="backup">Télécharger une sauvegarde</button><button class="btn ghost" data-a="restore">Restaurer une sauvegarde</button></div></section>
+    <p class="l-meta" style="text-align:center;margin:0">Version ${APP_VERSION} · <button class="link" style="min-height:0;padding:4px" data-a="checkUpdate">Rechercher une mise à jour</button></p>
   </div>`;
 }
 function summaryOf(eid,e){
@@ -748,6 +754,7 @@ const A = {
   askReopen(){openSheet(confirmHtml('Rouvrir la journée ?','Vous pourrez à nouveau enregistrer ou annuler des ventes.','reopen','Rouvrir','primary'))},
   reopen(){if(!guard())return; const e=S.events[ui.eid]; e.closed=false; e.closedAt=null; touchEvent(e.id); closeSheet(); ui.tab='vente'; render()},
   closeSheet(){closeSheet()},
+  async checkUpdate(){toast('Recherche de mise à jour…'); try{const r=await navigator.serviceWorker.getRegistration(); if(r) await r.update(); await fetch('./',{cache:'reload'}); await fetch('index.html',{cache:'reload'});}catch(e){} location.reload()},
   async backup(){const data=JSON.stringify({app:'caisse-rucher',version:1,savedAt:Date.now(),events:S.events,sales:S.sales,catalog:S.catalog,images:S.images});
     await LOCAL_DL.save({filename:'sauvegarde-caisse-rucher-'+today()+'.json',data:new Blob([data],{type:'application/json'})}); toast('Sauvegarde téléchargée')},
   restore(){const f=document.getElementById('restoreInput'); f.value=''; f.click()},
