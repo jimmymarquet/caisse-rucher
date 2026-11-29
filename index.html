@@ -209,6 +209,7 @@ td.r,th.r{text-align:right;white-space:nowrap}
 tfoot td{font-weight:800;border-bottom:0}
 .qty-bar{display:inline-block;height:8px;border-radius:4px;background:var(--honey);vertical-align:middle;margin-right:8px}
 .bilan-actions{display:flex;gap:10px;flex-wrap:wrap}
+.month-banner{display:grid;gap:12px;border:2px solid var(--honey);background:var(--honey-soft)}
 .closed-banner{background:var(--ok-soft);color:var(--ok);font-weight:700;border-radius:12px;padding:12px 16px}
 
 /* products editor */
@@ -426,7 +427,8 @@ async function initDb(){
     const reg=await navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}); reg.update();
   }catch(e){} }
 }
-const APP_VERSION='5 (29/11)';
+const APP_VERSION='6 (29/11)';
+const PDF_SRC=['jspdf.umd.min.js','jspdf.plugin.autotable.min.js'];
 const LOCAL_DL={save:async({filename,data})=>{const blob=data instanceof Blob?data:new Blob([data],{type:'application/octet-stream'}); const u=URL.createObjectURL(blob);
   const a=document.createElement('a'); a.href=u; a.download=filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(u),5000); return {status:'saved'}}};
 function renderSync(){
@@ -445,6 +447,7 @@ function render(){
   const m=document.getElementById('main');
   if(ui.view==='event' && S.events[ui.eid] && !S.events[ui.eid].deleted) m.innerHTML=viewEvent();
   else if(ui.view==='products') m.innerHTML=viewProducts();
+  else if(ui.view==='report' && ui.rep) m.innerHTML=viewReport();
   else { ui.view='home'; m.innerHTML=viewHome() }
   persistUi(); renderSync();
 }
@@ -463,7 +466,7 @@ function viewHome(){
         <div class="foot"><div><div class="amt num">${M(sm.total)}</div><div class="l-meta">${sm.count} vente${sm.count>1?'s':''}</div></div>
         <span class="pill ${e.closed?'closed':''}">${e.closed?'Clôturée':'En cours'}</span></div></button>`}).join('')}</div>`
     : `<div class="empty" style="margin-top:12px">Aucune manifestation pour l’instant. Créez la première ci-dessus, par exemple « Marché de Noël de Vinneuf ».</div>`;
-  return `<div class="home">
+  return `<div class="home">${monthlyBanner()}
     <section class="card new-ev"><div class="eyebrow">Nouvelle fiche</div><h2 style="font-size:22px;margin-top:2px">Créer une manifestation</h2>
       <form id="newEv" autocomplete="off">
         <label class="field"><span>Nom de la manifestation</span><input id="evName" type="text" placeholder="Marché de Noël de Vinneuf" value="${esc(ui.newName)}" required></label>
@@ -471,6 +474,7 @@ function viewHome(){
         <button class="btn primary" type="submit">Créer</button>
       </form></section>
     <section><div class="home-tools"><h2 style="font-size:22px">Mes manifestations</h2><button class="btn small" data-a="products">Produits et tarifs</button></div>${evs.length?'<div style="margin-top:12px">'+lockBar()+'</div>':''}${list}</section>
+    ${reportsCard()}
     <section class="card"><div class="eyebrow">Sauvegarde</div><h2 style="font-size:20px;margin:2px 0 6px">Vos données sont sur cet appareil</h2>
       <p class="l-meta" style="margin:0 0 12px">Téléchargez une sauvegarde après chaque marché, et gardez-la sur un autre support. Elle permet aussi de transférer vos ventes et produits vers un autre appareil.</p>
       <div class="bilan-actions"><button class="btn" data-a="backup">Télécharger une sauvegarde</button><button class="btn ghost" data-a="restore">Restaurer une sauvegarde</button></div></section>
@@ -618,7 +622,7 @@ function tabBilan(e){
           return `<tr class="cat-row"><td>${esc(c)}</td><td class="r num">${q}</td><td class="r num">${M(t)}</td></tr>`+ps.map(p=>`<tr><td>${esc(p.name)}${p.weight?` <span class="l-meta">${esc(p.weight)}</span>`:''}</td><td class="r num"><span class="qty-bar" style="width:${Math.max(4,Math.round(p.qty/maxQ*48))}px"></span>${p.qty}</td><td class="r num">${M(p.total)}</td></tr>`).join('')}).join('')}
         </tbody><tfoot><tr><td>Total</td><td class="r num">${st.items}</td><td class="r num">${M(st.total)}</td></tr></tfoot></table></div>`:'<p class="l-meta">Aucune vente pour l’instant.</p>'}</section>
     </div>
-    <div class="bilan-actions">${downloads?`<button class="btn" data-a="xlsx" ${st.ss.length?'':'disabled'}>Exporter en Excel</button>`:''}${e.closed?'<button class="btn" data-a="askReopen">Rouvrir la journée</button>':''}<span style="flex:1"></span><button class="btn ghost" style="color:var(--danger)" data-a="askDelEvent">Supprimer la manifestation</button></div>
+    <div class="bilan-actions"><button class="btn primary" data-a="evPdf">Exporter en PDF</button><button class="btn" data-a="evShare">Envoyer par mail</button>${downloads?`<button class="btn" data-a="xlsx" ${st.ss.length?'':'disabled'}>Exporter en Excel</button>`:''}${e.closed?'<button class="btn" data-a="askReopen">Rouvrir la journée</button>':''}<span style="flex:1"></span><button class="btn ghost" style="color:var(--danger)" data-a="askDelEvent">Supprimer la manifestation</button></div>
   </div>`;
 }
 
@@ -685,7 +689,7 @@ function touchEvent(eid){const e=S.events[eid];const ss=activeSales(eid);e.summa
 function findLine(k){return getDraft(ui.eid).lines.find(l=>l.k===k)}
 
 const A = {
-  home(){ui.view='home';ui.editCat=null;closeSheet();render();scrollTo(0,0)},
+  home(){afterUnlock=null;unlocked=false;ui.view='home';ui.editCat=null;closeSheet();render();scrollTo(0,0)},
   products(){ui.returnTo=(ui.view==='event'&&ui.eid)?ui.eid:null;closeSheet();ui.view='products';ui.editCat=null;render();scrollTo(0,0)},
   backFromProducts(){ui.editCat=null; if(ui.returnTo&&S.events[ui.returnTo]){ui.view='event';ui.eid=ui.returnTo;ui.returnTo=null;render();scrollTo(0,0)} else A.home()},
   open(t){ui.view='event';ui.eid=t.dataset.id;ui.tab=S.events[ui.eid].closed?'bilan':'vente';subscribeSales(ui.eid);render();scrollTo(0,0)},
@@ -694,7 +698,7 @@ const A = {
   lock(){unlocked=false;render()},
   digit(t){if(pin.length>=4)return;pin+=t.dataset.d;
     if(pin.length<4){openSheetKeep(pinHtml(''));return}
-    if(pin===CODE){unlocked=true;pin='';closeSheet();render();toast('Montants affichés')}
+    if(pin===CODE){unlocked=true;pin='';closeSheet();render();lastTouch=Date.now(); if(afterUnlock){const f=afterUnlock;afterUnlock=null;f()} else toast('Montants affichés')}
     else{pin='';openSheetKeep(pinHtml('Code incorrect'));const d=document.querySelector('.pin-dots');if(d)d.classList.add('shake')}},
   back(){pin=pin.slice(0,-1);openSheetKeep(pinHtml(''))},
   picker(t){if(t&&t.dataset.cat)ui.pickCat=t.dataset.cat; if(document.getElementById('sheet').hidden) openSheet(pickerHtml()); else openSheetKeep(pickerHtml())},
@@ -753,7 +757,7 @@ const A = {
   closeDay(){if(!guard())return; const e=S.events[ui.eid]; e.closed=true; e.closedAt=Date.now(); touchEvent(e.id); closeSheet(); ui.tab='bilan'; render(); scrollTo(0,0); toast('Journée clôturée')},
   askReopen(){openSheet(confirmHtml('Rouvrir la journée ?','Vous pourrez à nouveau enregistrer ou annuler des ventes.','reopen','Rouvrir','primary'))},
   reopen(){if(!guard())return; const e=S.events[ui.eid]; e.closed=false; e.closedAt=null; touchEvent(e.id); closeSheet(); ui.tab='vente'; render()},
-  closeSheet(){closeSheet()},
+  closeSheet(){afterUnlock=null;closeSheet()},
   async checkUpdate(){toast('Recherche de mise à jour…'); try{const r=await navigator.serviceWorker.getRegistration(); if(r) await r.update(); await fetch('./',{cache:'reload'}); await fetch('index.html',{cache:'reload'});}catch(e){} location.reload()},
   async backup(){const data=JSON.stringify({app:'caisse-rucher',version:1,savedAt:Date.now(),events:S.events,sales:S.sales,catalog:S.catalog,images:S.images});
     await LOCAL_DL.save({filename:'sauvegarde-caisse-rucher-'+today()+'.json',data:new Blob([data],{type:'application/json'})}); toast('Sauvegarde téléchargée')},
@@ -855,6 +859,183 @@ document.getElementById('restoreInput').addEventListener('change',async ev=>{
   }catch(e){ toast('Ce fichier n’est pas une sauvegarde de la caisse') }
 });
 document.addEventListener('keydown',ev=>{if(ev.key==='Escape')closeSheet()});
+
+/* ---------- rapports, PDF, partage ---------- */
+let afterUnlock=null;
+function needCode(fn){ if(unlocked){fn();return} afterUnlock=fn; pin=''; openSheet(pinHtml('Saisissez le code pour continuer')) }
+let lastTouch=Date.now();
+document.addEventListener('pointerdown',()=>{lastTouch=Date.now()},true);
+setInterval(()=>{ if(unlocked && Date.now()-lastTouch>120000){ unlocked=false; renderSoft() } },15000);
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='hidden' && unlocked){ unlocked=false; render() } });
+
+function statsOf(ss){
+  const total=ss.reduce((t,s)=>t+s.total,0);
+  const pay=MODES.map(m=>{let count=0,tot=0; ss.forEach(s=>{const ps=payParts(s).filter(p=>p.mode===m); if(ps.length){count++; tot+=ps.reduce((a,p)=>a+p.amount,0)}}); return {m,count,total:tot}});
+  const multi=ss.filter(s=>payParts(s).length>1).length;
+  const order=products().map(p=>p.id); const map={};
+  ss.forEach(s=>s.lines.forEach(l=>{const key=l.pid||(l.name+'|'+l.weight); if(!map[key])map[key]={key,name:l.name,weight:l.weight||'',cat:catOf(products().find(x=>x.id===l.pid)||{name:l.name}),qty:0,total:0}; map[key].qty+=l.qty; map[key].total+=lineTotal(l)}));
+  const prods=Object.values(map).sort((a,b)=>{const ia=order.indexOf(a.key),ib=order.indexOf(b.key);return (ia<0?999:ia)-(ib<0?999:ib)});
+  return {ss,total,pay,multi,prods,items:prods.reduce((t,p)=>t+p.qty,0)};
+}
+const MOIS=['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
+function ymd(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+function frDate(iso){const [y,m,d]=iso.split('-');return d+'/'+m+'/'+y}
+function preset(k){const n=new Date(),y=n.getFullYear(),m=n.getMonth();
+  if(k==='thisMonth') return {from:ymd(new Date(y,m,1)),to:ymd(new Date(y,m+1,0)),label:MOIS[m]+' '+y};
+  if(k==='lastMonth') return {from:ymd(new Date(y,m-1,1)),to:ymd(new Date(y,m,0)),label:MOIS[(m+11)%12]+' '+(m?y:y-1)};
+  if(k==='thisYear') return {from:y+'-01-01',to:y+'-12-31',label:'année '+y};
+  if(k==='lastYear') return {from:(y-1)+'-01-01',to:(y-1)+'-12-31',label:'année '+(y-1)};
+}
+function reportFor(kind,arg){
+  if(kind==='event'){ const e=S.events[arg]; const ss=activeSales(e.id);
+    return {kind,title:e.name,subtitle:longDate(e.date)+(e.closed?' · journée clôturée':' · journée en cours'),events:[e],ss,
+      expenses:(e.expenses||[]).slice().sort((a,b)=>a.createdAt-b.createdAt).map(x=>({when:hhmm(x.createdAt),event:'',label:x.label,amount:x.amount})),
+      file:('Bilan '+e.date+' '+e.name)} }
+  const {from,to,label}=arg;
+  const evs=Object.values(S.events).filter(e=>!e.deleted&&e.date>=from&&e.date<=to).sort((a,b)=>a.date.localeCompare(b.date)||a.createdAt-b.createdAt);
+  const ss=[].concat(...evs.map(e=>activeSales(e.id)));
+  const expenses=[].concat(...evs.map(e=>(e.expenses||[]).map(x=>({when:frDate(e.date),event:e.name,label:x.label,amount:x.amount}))));
+  return {kind,title:'Bilan '+label,subtitle:'Du '+frDate(from)+' au '+frDate(to)+' · '+evs.length+' manifestation'+(evs.length>1?'s':''),events:evs,ss,expenses,from,to,
+    file:('Bilan '+label+' '+from+' '+to)}
+}
+function fileName(s,ext){return s.normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^A-Za-z0-9 _-]/g,'').trim().replace(/\s+/g,'-')+'.'+ext}
+
+let _pdf=null;
+function loadScript(src){return new Promise((res,rej)=>{const sc=document.createElement('script');sc.src=src;sc.onload=res;sc.onerror=()=>rej(new Error('load'));document.head.appendChild(sc)})}
+function loadPDF(){ if(window.jspdf&&window.jspdf.jsPDF&&window.jspdf.jsPDF.API.autoTable) return Promise.resolve(window.jspdf.jsPDF); if(_pdf) return _pdf;
+  _pdf=loadScript(PDF_SRC[0]).then(()=>loadScript(PDF_SRC[1])).then(()=>window.jspdf.jsPDF).catch(e=>{_pdf=null;throw e}); return _pdf }
+function pe(c){return eur(c).replace(/[  ]/g,' ').replace('−','-')}
+function pt(s){return String(s).replace(/[  ]/g,' ').replace(/[’]/g,"'").replace(/[−–]/g,'-').replace(/[«»]/g,'"')}
+
+async function buildPdf(r){
+  const jsPDF=await loadPDF(); const doc=new jsPDF({unit:'mm',format:'a4'}); const W=210, M=14;
+  const INK=[42,32,22], HONEY=[224,155,18], SOFT=[251,238,208], GREY=[118,105,90], LINE=[228,220,205];
+  const st=statsOf(r.ss); const dep=r.expenses.reduce((t,x)=>t+x.amount,0); const net=st.total-dep;
+  // header
+  doc.setFillColor(...HONEY); doc.rect(0,0,W,34,'F');
+  const logo=document.querySelector('img.logo'); if(logo&&logo.src.startsWith('data:image/jpeg')){ doc.setFillColor(255,255,255); doc.roundedRect(M,4,20,26,2,2,'F'); try{doc.addImage(logo.src,'JPEG',M+1,5,18,24)}catch(e){} }
+  doc.setTextColor(...INK); doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.text('LE RUCHER DE JEANNE',M+26,11);
+  doc.setFontSize(18); doc.text(pt(r.title).slice(0,52),M+26,20);
+  doc.setFont('helvetica','normal'); doc.setFontSize(10.5); doc.text(pt(r.subtitle),M+26,27);
+  let y=44;
+  // KPIs
+  const avg=st.ss.length?Math.round(st.total/st.ss.length):0;
+  const k=[['Total des ventes TTC',pe(st.total),true],['Total HT',pe(ht(st.total))],['TVA 5,5 %',pe(st.total-ht(st.total))],['Nombre de ventes',String(st.ss.length)],
+           ['Articles vendus',String(st.items)],['Panier moyen',pe(avg)],['Dépenses',pe(dep)],['Résultat net',pe(net),true]];
+  const bw=(W-2*M-9)/4, bh=20;
+  k.forEach((x,i)=>{const cx=M+(i%4)*(bw+3), cy=y+Math.floor(i/4)*(bh+3);
+    if(x[2]){doc.setFillColor(...INK); doc.roundedRect(cx,cy,bw,bh,2,2,'F'); doc.setTextColor(255,255,255)} else {doc.setFillColor(...SOFT); doc.roundedRect(cx,cy,bw,bh,2,2,'F'); doc.setTextColor(...GREY)}
+    doc.setFont('helvetica','bold'); doc.setFontSize(7.5); doc.text(pt(x[0]).toUpperCase(),cx+4,cy+7);
+    if(x[0]==='Résultat net'&&net<0) doc.setTextColor(255,170,160); else if(x[2]) doc.setTextColor(255,255,255); else doc.setTextColor(...INK);
+    doc.setFontSize(14); doc.text(x[1],cx+4,cy+15.5)});
+  y+=2*(bh+3)+6;
+  const T=(title,head,body,opts={})=>{ if(y>255){doc.addPage(); y=18}
+    doc.setTextColor(...INK); doc.setFont('helvetica','bold'); doc.setFontSize(12.5); doc.text(pt(title),M,y); y+=3;
+    doc.autoTable(Object.assign({startY:y,head:[head.map(pt)],body:body.map(r=>r.map(c=>typeof c==='object'&&c&&c.content!==undefined?Object.assign({},c,{content:pt(c.content)}):pt(c))),margin:{left:M,right:M},theme:'grid',
+      styles:{font:'helvetica',fontSize:9.5,cellPadding:2.2,lineColor:LINE,lineWidth:0.2,textColor:INK},
+      headStyles:{fillColor:INK,textColor:[255,255,255],fontStyle:'bold'},alternateRowStyles:{fillColor:[250,248,243]}},opts));
+    y=doc.lastAutoTable.finalY+9 };
+  if(r.kind==='period'){
+    T('Manifestations',['Date','Manifestation','Ventes','Total TTC','Dépenses','Net'],
+      r.events.map(e=>{const s=activeSales(e.id),t=s.reduce((a,x)=>a+x.total,0),d=expTotal(e);return [frDate(e.date),e.name,String(s.length),pe(t),pe(d),pe(t-d)]})
+      .concat([[{content:'TOTAL',colSpan:2,styles:{fontStyle:'bold'}},{content:String(st.ss.length),styles:{fontStyle:'bold'}},{content:pe(st.total),styles:{fontStyle:'bold'}},{content:pe(dep),styles:{fontStyle:'bold'}},{content:pe(net),styles:{fontStyle:'bold'}}]]),
+      {columnStyles:{2:{halign:'right'},3:{halign:'right'},4:{halign:'right'},5:{halign:'right'}}});
+  }
+  T('Par mode de règlement',['Mode','Ventes','Montant','Part'],st.pay.map(p=>[p.m,String(p.count),pe(p.total),st.total?Math.round(p.total/st.total*100)+' %':'0 %']),
+    {columnStyles:{1:{halign:'right'},2:{halign:'right'},3:{halign:'right'}}});
+  const prodRows=[]; CATS.forEach(c=>{const ps=st.prods.filter(p=>p.cat===c); if(!ps.length) return;
+    prodRows.push([{content:c.toUpperCase(),styles:{fillColor:SOFT,fontStyle:'bold'}},{content:String(ps.reduce((a,p)=>a+p.qty,0)),styles:{fillColor:SOFT,fontStyle:'bold',halign:'right'}},{content:pe(ps.reduce((a,p)=>a+p.total,0)),styles:{fillColor:SOFT,fontStyle:'bold',halign:'right'}}]);
+    ps.forEach(p=>prodRows.push(['   '+p.name+(p.weight?' '+p.weight:''),String(p.qty),pe(p.total)]))});
+  prodRows.push([{content:'TOTAL',styles:{fontStyle:'bold'}},{content:String(st.items),styles:{fontStyle:'bold',halign:'right'}},{content:pe(st.total),styles:{fontStyle:'bold',halign:'right'}}]);
+  T('Quantités par produit',['Produit','Qté','Montant TTC'],prodRows,{columnStyles:{1:{halign:'right'},2:{halign:'right'}}});
+  if(r.expenses.length) T('Dépenses',r.kind==='period'?['Date','Manifestation','Dépense','Montant']:['Heure','Dépense','Montant'],
+    r.expenses.map(x=>r.kind==='period'?[x.when,x.event,x.label,pe(x.amount)]:[x.when,x.label,pe(x.amount)]).concat([r.kind==='period'?[{content:'TOTAL',colSpan:3,styles:{fontStyle:'bold'}},{content:pe(dep),styles:{fontStyle:'bold'}}]:[{content:'TOTAL',colSpan:2,styles:{fontStyle:'bold'}},{content:pe(dep),styles:{fontStyle:'bold'}}]]),
+    {columnStyles:{[r.kind==='period'?3:2]:{halign:'right'}}});
+  if(r.kind==='event'&&st.ss.length) T('Détail des ventes',['N°','Heure','Règlement','Articles','Total'],
+    st.ss.map(s=>[String(s.number),hhmm(s.createdAt),payLabel(s),s.lines.map(l=>l.qty+' x '+l.name+(l.weight?' '+l.weight:'')).join(', '),pe(s.total)]),
+    {styles:{font:'helvetica',fontSize:8.5,cellPadding:1.8,lineColor:LINE,lineWidth:0.2,textColor:INK},columnStyles:{0:{cellWidth:10},1:{cellWidth:14},4:{halign:'right',cellWidth:22}}});
+  const n=doc.getNumberOfPages(), now=new Date();
+  for(let i=1;i<=n;i++){doc.setPage(i); doc.setDrawColor(...LINE); doc.line(M,285,W-M,285); doc.setFont('helvetica','normal'); doc.setFontSize(8); doc.setTextColor(...GREY);
+    doc.text(pt('Le Rucher de Jeanne · généré le '+now.toLocaleDateString('fr-FR')+' à '+hhmm(now.getTime())),M,290); doc.text('Page '+i+'/'+n,W-M,290,{align:'right'})}
+  return doc.output('blob');
+}
+async function pdfAction(r,mode){
+  toast('Préparation du PDF…'); let blob;
+  try{ blob=await buildPdf(r) }catch(e){ console.error(e); toast('Le PDF n’a pas pu être créé'); return false }
+  const name=fileName(r.file,'pdf');
+  if(mode==='share'){ try{ const f=new File([blob],name,{type:'application/pdf'});
+      if(navigator.canShare&&navigator.canShare({files:[f]})){ await navigator.share({files:[f],title:r.title,text:r.title+' — Le Rucher de Jeanne'}); return true } }catch(e){ if(e&&e.name==='AbortError') return false }
+    await downloads.save({filename:name,data:blob}); toast('Partage indisponible ici : le PDF est téléchargé, joignez-le à un mail'); return true }
+  try{ await downloads.save({filename:name,data:blob}); toast('PDF téléchargé') }catch(e){ toast('Le fichier n’a pas été enregistré') } return true
+}
+async function periodXlsx(r){
+  let X; try{ X=await loadXLSX() }catch(err){ toast('Export indisponible'); return }
+  const eu=c=>Math.round(c)/100; const st=statsOf(r.ss); const dep=r.expenses.reduce((t,x)=>t+x.amount,0);
+  const syn=[[r.title],[r.subtitle],[],['Total des ventes TTC',eu(st.total)],['Total HT',eu(ht(st.total))],['TVA 5,5 %',eu(st.total-ht(st.total))],['Nombre de ventes',st.ss.length],['Articles vendus',st.items],['Dépenses',eu(dep)],['Résultat net',eu(st.total-dep)],[],['Mode de règlement','Ventes','Montant']];
+  st.pay.forEach(p=>syn.push([p.m,p.count,eu(p.total)])); syn.push([],['Produit','Quantité','Montant']);
+  CATS.forEach(c=>{const ps=st.prods.filter(p=>p.cat===c); if(!ps.length) return; syn.push([c.toUpperCase(),ps.reduce((a,p)=>a+p.qty,0),eu(ps.reduce((a,p)=>a+p.total,0))]); ps.forEach(p=>syn.push(['   '+p.name+(p.weight?' '+p.weight:''),p.qty,eu(p.total)]))});
+  const ws1=X.utils.aoa_to_sheet(syn); ws1['!cols']=[{wch:40},{wch:12},{wch:14}];
+  Object.keys(ws1).forEach(a=>{if(a[0]!=='!'&&typeof ws1[a].v==='number'&&!Number.isInteger(ws1[a].v*1)) ws1[a].z='#,##0.00 €'}); [4,5,6,9,10].forEach(R=>{const a=X.utils.encode_cell({r:R-1,c:1}); if(ws1[a]) ws1[a].z='#,##0.00 €'});
+  for(let R=12;R<syn.length;R++){const a=X.utils.encode_cell({r:R,c:2}); if(ws1[a]&&typeof ws1[a].v==='number') ws1[a].z='#,##0.00 €'}
+  const ev=[['Date','Manifestation','Statut','Ventes','Total TTC','Dépenses','Net']]; r.events.forEach(e=>{const s=activeSales(e.id),t=s.reduce((a,x)=>a+x.total,0),d=expTotal(e); ev.push([frDate(e.date),e.name,e.closed?'Clôturée':'En cours',s.length,eu(t),eu(d),eu(t-d)])});
+  const ws2=X.utils.aoa_to_sheet(ev); money(X,ws2,[4,5,6],1); ws2['!cols']=[{wch:11},{wch:32},{wch:10},{wch:8},{wch:13},{wch:13},{wch:13}];
+  const vs=[['Date','Manifestation','Vente','Heure','Règlement','Catégorie','Produit','Poids','Prix unitaire TTC','Quantité','Total ligne TTC']];
+  r.events.forEach(e=>activeSales(e.id).forEach(s=>s.lines.forEach(l=>vs.push([frDate(e.date),e.name,s.number,hhmm(s.createdAt),payLabel(s),catOf(products().find(x=>x.id===l.pid)||{name:l.name}),l.name,l.weight||'',eu(cents(l.price)),l.qty,eu(lineTotal(l))]))));
+  const ws3=X.utils.aoa_to_sheet(vs); money(X,ws3,[8,10],1); ws3['!cols']=[{wch:11},{wch:28},{wch:6},{wch:6},{wch:26},{wch:18},{wch:30},{wch:8},{wch:12},{wch:8},{wch:12}];
+  const dx=[['Date','Manifestation','Dépense','Montant']]; r.expenses.forEach(x=>dx.push([x.when,x.event,x.label,eu(x.amount)]));
+  const ws4=X.utils.aoa_to_sheet(dx); money(X,ws4,[3],1); ws4['!cols']=[{wch:11},{wch:30},{wch:30},{wch:12}];
+  const wb=X.utils.book_new(); X.utils.book_append_sheet(wb,ws1,'Synthèse'); X.utils.book_append_sheet(wb,ws2,'Manifestations'); X.utils.book_append_sheet(wb,ws3,'Ventes'); X.utils.book_append_sheet(wb,ws4,'Dépenses');
+  const out=X.write(wb,{bookType:'xlsx',type:'array'});
+  try{ await downloads.save({filename:fileName(r.file,'xlsx'),data:new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})}); toast('Excel téléchargé') }catch(e){ toast('Le fichier n’a pas été enregistré') }
+}
+function prevMonthKey(){const n=new Date(); const d=new Date(n.getFullYear(),n.getMonth()-1,1); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')}
+function monthlyBanner(){
+  const key=prevMonthKey(); if(S.monthlyDone===key) return '';
+  const r=reportFor('period',preset('lastMonth')); if(!r.events.length) return '';
+  return `<section class="card month-banner"><div><div class="eyebrow">Bilan mensuel</div><h2 style="font-size:20px;margin:2px 0 4px">Le bilan de ${esc(preset('lastMonth').label)} est prêt</h2>
+    <p class="l-meta" style="margin:0">${r.events.length} manifestation${r.events.length>1?'s':''}. Envoyez-le par mail en PDF, puis il disparaîtra jusqu’au mois prochain.</p></div>
+    <div class="bilan-actions"><button class="btn primary" data-a="monthShare">Envoyer par mail</button><button class="btn" data-a="monthView">Voir</button><button class="link" data-a="monthDone">C’est fait</button></div></section>`;
+}
+function reportsCard(){
+  return `<section class="card"><div class="eyebrow">Rapports</div><h2 style="font-size:20px;margin:2px 0 10px">Bilan sur une période</h2>
+    <div class="chips" style="margin-bottom:12px">${[['thisMonth','Ce mois-ci'],['lastMonth','Mois dernier'],['thisYear','Cette année'],['lastYear','Année dernière']].map(([k,l])=>`<button type="button" data-a="repPreset" data-k="${k}">${l}</button>`).join('')}</div>
+    <form id="repForm" class="exp-row" style="grid-template-columns:1fr 1fr auto">
+      <label class="field"><span>Du</span><input id="repFrom" type="date" value="${esc(ui.repFrom||preset('thisMonth').from)}"></label>
+      <label class="field"><span>Au</span><input id="repTo" type="date" value="${esc(ui.repTo||preset('thisMonth').to)}"></label>
+      <button class="btn primary" type="submit" style="min-height:52px">Voir le bilan</button></form></section>`;
+}
+function viewReport(){
+  const r=reportFor('period',ui.rep); const st=statsOf(r.ss); const dep=r.expenses.reduce((t,x)=>t+x.amount,0);
+  return `<div class="ev-head"><button class="back" data-a="home" aria-label="Retour">←</button><div class="t"><h1 style="text-transform:none">${esc(r.title)}</h1><div class="date">${esc(r.subtitle)}</div></div></div>
+  <div class="bilan">${lockBar()}
+    <div class="kpis">
+      <div class="kpi main"><div class="eyebrow">Total des ventes TTC</div><div class="v num">${M(st.total)}</div><div class="s num">${unlocked?`HT ${eur(ht(st.total))} · TVA 5,5 % ${eur(st.total-ht(st.total))}`:'Saisissez le code pour afficher'}</div></div>
+      <div class="kpi"><div class="eyebrow">Ventes</div><div class="v num">${st.ss.length}</div><div class="s">${st.items} article${st.items>1?'s':''}</div></div>
+      <div class="kpi"><div class="eyebrow">Résultat net</div><div class="v num">${M(st.total-dep)}</div><div class="s">dépenses ${M(dep)}</div></div>
+    </div>
+    <div class="bilan-actions"><button class="btn primary" data-a="repPdf">Exporter en PDF</button><button class="btn" data-a="repShare">Envoyer par mail</button><button class="btn" data-a="repXlsx">Exporter en Excel</button></div>
+    <section class="card"><h2>Manifestations</h2>${r.events.length?`<div class="tbl-wrap"><table><thead><tr><th>Date</th><th>Manifestation</th><th class="r">Ventes</th><th class="r">Total</th><th class="r">Net</th></tr></thead><tbody>
+      ${r.events.map(e=>{const s=activeSales(e.id),t=s.reduce((a,x)=>a+x.total,0);return `<tr><td class="num">${frDate(e.date)}</td><td>${esc(e.name)}</td><td class="r num">${s.length}</td><td class="r num">${M(t)}</td><td class="r num">${M(t-expTotal(e))}</td></tr>`}).join('')}
+      </tbody></table></div>`:'<p class="l-meta">Aucune manifestation sur cette période.</p>'}</section>
+    <div class="two">
+      <section class="card"><h2>Par mode de règlement</h2>${st.pay.map(p=>`<div class="payrow"><div><b>${p.m}</b><span class="n">${p.count} vente${p.count>1?'s':''}</span></div><div class="bar"><i style="width:${unlocked&&st.total?Math.round(p.total/st.total*100):0}%"></i></div><b class="num">${M(p.total)}</b></div>`).join('')}</section>
+      <section class="card"><h2>Quantités par catégorie</h2><div class="tbl-wrap"><table><tbody>${CATS.map(c=>{const ps=st.prods.filter(p=>p.cat===c);return `<tr><td>${esc(c)}</td><td class="r num">${ps.reduce((a,p)=>a+p.qty,0)}</td><td class="r num">${M(ps.reduce((a,p)=>a+p.total,0))}</td></tr>`}).join('')}</tbody></table></div></section>
+    </div></div>`;
+}
+Object.assign(A,{
+  repPreset(t){const p=preset(t.dataset.k); ui.rep=p; ui.repFrom=p.from; ui.repTo=p.to; ui.view='report'; render(); scrollTo(0,0)},
+  repPdf(){needCode(()=>pdfAction(reportFor('period',ui.rep),'download'))},
+  repShare(){needCode(()=>pdfAction(reportFor('period',ui.rep),'share'))},
+  repXlsx(){needCode(()=>periodXlsx(reportFor('period',ui.rep)))},
+  evPdf(){needCode(()=>pdfAction(reportFor('event',ui.eid),'download'))},
+  evShare(){needCode(()=>pdfAction(reportFor('event',ui.eid),'share'))},
+  monthShare(){needCode(async()=>{ if(await pdfAction(reportFor('period',preset('lastMonth')),'share')){ S.monthlyDone=prevMonthKey(); persist(); render() } })},
+  monthView(){A.repPreset({dataset:{k:'lastMonth'}})},
+  monthDone(){S.monthlyDone=prevMonthKey(); persist(); render()},
+});
+document.addEventListener('submit',ev=>{ if(ev.target.id!=='repForm') return; ev.preventDefault();
+  const f=document.getElementById('repFrom').value, t=document.getElementById('repTo').value; if(!f||!t||f>t){toast('Choisissez une période valide');return}
+  ui.repFrom=f; ui.repTo=t; ui.rep={from:f,to:t,label:'du '+frDate(f)+' au '+frDate(t)}; ui.view='report'; render(); scrollTo(0,0) },true);
 
 /* keep the screen on at the stall */
 let lock=null;
