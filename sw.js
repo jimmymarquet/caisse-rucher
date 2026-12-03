@@ -1,4 +1,4 @@
-const C='caisse-rucher-v8';
+const C='caisse-rucher-v9';
 const FILES=['./','index.html','manifest.webmanifest','xlsx.full.min.js','icon-180.png','icon-192.png','icon-512.png','jspdf.umd.min.js','jspdf.plugin.autotable.min.js'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(FILES.map(f=>new Request(f,{cache:'reload'})))).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==C).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});

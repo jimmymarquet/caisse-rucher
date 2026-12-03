@@ -98,6 +98,7 @@ h1,h2,h3{font-family:var(--f-display);text-wrap:balance;margin:0;letter-spacing:
 .tabs button{min-height:48px;border:0;border-radius:10px;background:transparent;font-weight:700;color:var(--muted);font-size:15px;line-height:1.15;padding:4px 2px}
 .exp-form{display:grid;gap:10px}
 .chips{display:flex;gap:6px;flex-wrap:wrap}
+.rep-type{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
 .chips button{min-height:40px;padding:0 12px;border-radius:999px;border:1.5px solid var(--line);background:var(--bg);font-weight:600;font-size:14px}
 .exp-row{display:grid;grid-template-columns:minmax(0,1fr) 140px auto;gap:10px;align-items:end}
 .exp-row .field input{min-height:52px}
@@ -431,7 +432,7 @@ async function initDb(){
     const reg=await navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}); reg.update();
   }catch(e){} }
 }
-const APP_VERSION='7.1 (03/12)';
+const APP_VERSION='7.2 (03/12)';
 const PDF_SRC=['jspdf.umd.min.js','jspdf.plugin.autotable.min.js'];
 const LOCAL_DL={save:async({filename,data})=>{const blob=data instanceof Blob?data:new Blob([data],{type:'application/octet-stream'}); const u=URL.createObjectURL(blob);
   const a=document.createElement('a'); a.href=u; a.download=filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(u),5000); return {status:'saved'}}};
@@ -946,12 +947,15 @@ function reportFor(kind,arg){
   const {from,to,label}=arg;
   const evs=Object.values(S.events).filter(e=>!e.deleted&&salesInRange(e,from,to).length+(isPriv(e)?0:((e.date>=from&&e.date<=to)?1:0))>0).sort((a,b)=>(isPriv(a)?1:0)-(isPriv(b)?1:0)||a.date.localeCompare(b.date)||a.createdAt-b.createdAt);
   if(arg.only){ for(let i=evs.length-1;i>=0;i--) if(evs[i].id!==arg.only) evs.splice(i,1) }
+  const rt=arg.only?'all':(arg.type||'all');
+  if(rt!=='all'){ for(let i=evs.length-1;i>=0;i--) if(isPriv(evs[i])!==(rt==='priv')) evs.splice(i,1) }
+  const tl=rt==='events'?' · manifestations':rt==='priv'?' · particuliers':'';
   const SR={}; evs.forEach(e=>SR[e.id]=salesInRange(e,from,to));
   const ss=[].concat(...evs.map(e=>SR[e.id]));
   const expenses=[].concat(...evs.map(e=>(e.expenses||[]).map(x=>({when:frDate(e.date),event:e.name,label:x.label,amount:x.amount}))));
   const nm=evs.filter(e=>!isPriv(e)).length, np=(SR[PRIV]||[]).length;
-  return {kind,title:arg.title||('Bilan '+label),subtitle:'Du '+frDate(from)+' au '+frDate(to)+(nm||!np?' · '+nm+' manifestation'+(nm>1?'s':''):'')+(np?' · '+np+' vente'+(np>1?'s':'')+' particuliers':''),events:evs,ss,expenses,from,to,SR,
-    file:('Bilan '+label+' '+from+' '+to)}
+  return {kind,title:arg.title||('Bilan '+label+tl),subtitle:'Du '+frDate(from)+' au '+frDate(to)+(nm||!np?' · '+nm+' manifestation'+(nm>1?'s':''):'')+(np?' · '+np+' vente'+(np>1?'s':'')+' particuliers':''),events:evs,ss,expenses,from,to,SR,
+    file:('Bilan '+label+(rt==='events'?' manifestations':rt==='priv'?' particuliers':'')+' '+from+' '+to)}
 }
 function fileName(s,ext){return s.normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^A-Za-z0-9 _-]/g,'').trim().replace(/\s+/g,'-')+'.'+ext}
 
@@ -1051,8 +1055,11 @@ function monthlyBanner(){
     <p class="l-meta" style="margin:0">${r.events.length} manifestation${r.events.length>1?'s':''}. Envoyez-le par mail en PDF, puis il disparaîtra jusqu’au mois prochain.</p></div>
     <div class="bilan-actions"><button class="btn primary" data-a="monthShare">Envoyer par mail</button><button class="btn" data-a="monthView">Voir</button><button class="link" data-a="monthDone">C’est fait</button></div></section>`;
 }
+const REP_TYPES=[['all','Les deux'],['events','Manifestations'],['priv','Particuliers']];
+function repTypeChips(){const cur=(ui.rep&&ui.view==='report'?ui.rep.type:ui.repType)||'all';
+  return `<div class="rep-type"><span class="l-meta">Inclure :</span><div class="chips">${REP_TYPES.map(([k,l])=>`<button type="button" data-a="repType" data-k="${k}" style="${k===cur?'border-color:var(--honey);background:var(--honey-soft)':''}">${l}</button>`).join('')}</div></div>`}
 function reportsCard(){
-  return `<section class="card"><div class="eyebrow">Rapports</div><h2 style="font-size:20px;margin:2px 0 10px">Bilan sur une période</h2>
+  return `<section class="card"><div class="eyebrow">Rapports</div><h2 style="font-size:20px;margin:2px 0 10px">Bilan sur une période</h2>${repTypeChips()}
     <div class="chips" style="margin-bottom:12px">${[['thisMonth','Ce mois-ci'],['lastMonth','Mois dernier'],['thisYear','Cette année'],['lastYear','Année dernière']].map(([k,l])=>`<button type="button" data-a="repPreset" data-k="${k}">${l}</button>`).join('')}</div>
     <form id="repForm" class="exp-row" style="grid-template-columns:1fr 1fr auto">
       <label class="field"><span>Du</span><input id="repFrom" type="date" value="${esc(ui.repFrom||preset('thisMonth').from)}"></label>
@@ -1062,7 +1069,7 @@ function reportsCard(){
 function viewReport(){
   const r=reportFor('period',ui.rep); const st=statsOf(r.ss); const dep=r.expenses.reduce((t,x)=>t+x.amount,0);
   return `<div class="ev-head"><button class="back" data-a="home" aria-label="Retour">←</button><div class="t"><h1 style="text-transform:none">${esc(r.title)}</h1><div class="date">${esc(r.subtitle)}</div></div></div>
-  <div class="bilan">${lockBar()}
+  <div class="bilan">${repTypeChips()}${lockBar()}
     <div class="kpis">
       <div class="kpi main"><div class="eyebrow">Total des ventes TTC</div><div class="v num">${M(st.total)}</div><div class="s num">${unlocked?`HT ${eur(ht(st.total))} · TVA 5,5 % ${eur(st.total-ht(st.total))}`:'Saisissez le code pour afficher'}</div></div>
       <div class="kpi"><div class="eyebrow">Ventes</div><div class="v num">${st.ss.length}</div><div class="s">${st.items} article${st.items>1?'s':''}</div></div>
@@ -1071,14 +1078,15 @@ function viewReport(){
     <div class="bilan-actions"><button class="btn primary" data-a="repPdf">Exporter en PDF</button><button class="btn" data-a="repShare">Envoyer par mail</button><button class="btn" data-a="repXlsx">Exporter en Excel</button></div>
     <section class="card"><h2>Manifestations et particuliers</h2>${r.events.length?`<div class="tbl-wrap"><table><thead><tr><th>Date</th><th>Manifestation / particuliers</th><th class="r">Ventes</th><th class="r">Total</th><th class="r">Net</th></tr></thead><tbody>
       ${r.events.map(e=>{const s=r.SR[e.id],t=s.reduce((a,x)=>a+x.total,0);return `<tr><td class="num">${isPriv(e)?'Période':frDate(e.date)}</td><td>${esc(e.name)}</td><td class="r num">${s.length}</td><td class="r num">${M(t)}</td><td class="r num">${M(t-expTotal(e))}</td></tr>`}).join('')}
-      </tbody></table></div>`:'<p class="l-meta">Aucune manifestation sur cette période.</p>'}</section>
+      </tbody></table></div>`:'<p class="l-meta">Aucune vente sur cette période.</p>'}</section>
     <div class="two">
       <section class="card"><h2>Par mode de règlement</h2>${st.pay.map(p=>`<div class="payrow"><div><b>${p.m}</b><span class="n">${p.count} vente${p.count>1?'s':''}</span></div><div class="bar"><i style="width:${unlocked&&st.total?Math.round(p.total/st.total*100):0}%"></i></div><b class="num">${M(p.total)}</b></div>`).join('')}</section>
       <section class="card"><h2>Quantités par catégorie</h2><div class="tbl-wrap"><table><tbody>${CATS.map(c=>{const ps=st.prods.filter(p=>p.cat===c);return `<tr><td>${esc(c)}</td><td class="r num">${ps.reduce((a,p)=>a+p.qty,0)}</td><td class="r num">${M(ps.reduce((a,p)=>a+p.total,0))}</td></tr>`}).join('')}</tbody></table></div></section>
     </div></div>`;
 }
 Object.assign(A,{
-  repPreset(t){const p=preset(t.dataset.k); ui.rep=p; ui.repFrom=p.from; ui.repTo=p.to; ui.view='report'; render(); scrollTo(0,0)},
+  repPreset(t){const p=preset(t.dataset.k); p.type=ui.repType||'all'; ui.rep=p; ui.repFrom=p.from; ui.repTo=p.to; ui.view='report'; render(); scrollTo(0,0)},
+  repType(t){ui.repType=t.dataset.k; if(ui.view==='report'&&ui.rep) ui.rep=Object.assign({},ui.rep,{type:ui.repType}); render()},
   repPdf(){needCode(()=>pdfAction(reportFor('period',ui.rep),'download'))},
   repShare(){needCode(()=>pdfAction(reportFor('period',ui.rep),'share'))},
   repXlsx(){needCode(()=>periodXlsx(reportFor('period',ui.rep)))},
@@ -1096,7 +1104,7 @@ Object.assign(A,{
 });
 document.addEventListener('submit',ev=>{ if(ev.target.id!=='repForm') return; ev.preventDefault();
   const f=document.getElementById('repFrom').value, t=document.getElementById('repTo').value; if(!f||!t||f>t){toast('Choisissez une période valide');return}
-  ui.repFrom=f; ui.repTo=t; ui.rep={from:f,to:t,label:'du '+frDate(f)+' au '+frDate(t)}; ui.view='report'; render(); scrollTo(0,0) },true);
+  ui.repFrom=f; ui.repTo=t; ui.rep={from:f,to:t,label:'du '+frDate(f)+' au '+frDate(t),type:ui.repType||'all'}; ui.view='report'; render(); scrollTo(0,0) },true);
 
 /* keep the screen on at the stall */
 let lock=null;
