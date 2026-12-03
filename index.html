@@ -209,6 +209,10 @@ td.r,th.r{text-align:right;white-space:nowrap}
 tfoot td{font-weight:800;border-bottom:0}
 .qty-bar{display:inline-block;height:8px;border-radius:4px;background:var(--honey);vertical-align:middle;margin-right:8px}
 .bilan-actions{display:flex;gap:10px;flex-wrap:wrap}
+.ev.priv{border:2px solid var(--honey);background:var(--honey-soft)}
+.closed-link{width:100%;margin-top:12px;justify-content:space-between}
+.priv-meta{display:grid;grid-template-columns:180px minmax(0,1fr);gap:10px;margin-bottom:6px}
+@media (max-width:560px){.priv-meta{grid-template-columns:1fr}}
 .month-banner{display:grid;gap:12px;border:2px solid var(--honey);background:var(--honey-soft)}
 .closed-banner{background:var(--ok-soft);color:var(--ok);font-weight:700;border-radius:12px;padding:12px 16px}
 
@@ -427,7 +431,7 @@ async function initDb(){
     const reg=await navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}); reg.update();
   }catch(e){} }
 }
-const APP_VERSION='6 (29/11)';
+const APP_VERSION='7 (03/12)';
 const PDF_SRC=['jspdf.umd.min.js','jspdf.plugin.autotable.min.js'];
 const LOCAL_DL={save:async({filename,data})=>{const blob=data instanceof Blob?data:new Blob([data],{type:'application/octet-stream'}); const u=URL.createObjectURL(blob);
   const a=document.createElement('a'); a.href=u; a.download=filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(u),5000); return {status:'saved'}}};
@@ -448,6 +452,7 @@ function render(){
   if(ui.view==='event' && S.events[ui.eid] && !S.events[ui.eid].deleted) m.innerHTML=viewEvent();
   else if(ui.view==='products') m.innerHTML=viewProducts();
   else if(ui.view==='report' && ui.rep) m.innerHTML=viewReport();
+  else if(ui.view==='closed') m.innerHTML=viewHome();
   else { ui.view='home'; m.innerHTML=viewHome() }
   persistUi(); renderSync();
 }
@@ -458,14 +463,21 @@ function renderSoft(){ // re-render unless the user is typing in a field
 }
 
 function viewHome(){
-  const evs=Object.values(S.events).filter(e=>!e.deleted).sort((a,b)=>(b.date||'').localeCompare(a.date||'')||(b.createdAt-a.createdAt));
+  const all=Object.values(S.events).filter(e=>!e.deleted&&!isPriv(e));
+  const closedN=all.filter(e=>e.closed).length;
+  const evs=all.filter(e=>ui.view==='closed'?e.closed:!e.closed).sort((a,b)=>(b.date||'').localeCompare(a.date||'')||(b.createdAt-a.createdAt));
   const list = evs.length ? `<div class="ev-list">${evs.map(e=>{
       const sm=summaryOf(e.id,e);
       return `<button class="ev" data-a="open" data-id="${esc(e.id)}">
         <div><h3>${esc(e.name)}</h3><div class="date">${esc(longDate(e.date))}</div></div>
         <div class="foot"><div><div class="amt num">${M(sm.total)}</div><div class="l-meta">${sm.count} vente${sm.count>1?'s':''}</div></div>
         <span class="pill ${e.closed?'closed':''}">${e.closed?'Clôturée':'En cours'}</span></div></button>`}).join('')}</div>`
-    : `<div class="empty" style="margin-top:12px">Aucune manifestation pour l’instant. Créez la première ci-dessus, par exemple « Marché de Noël de Vinneuf ».</div>`;
+    : `<div class="empty" style="margin-top:12px">${ui.view==='closed'?'Aucune manifestation clôturée.':'Aucune manifestation en cours. Créez-en une ci-dessus, par exemple « Marché de Noël de Vinneuf ».'}</div>`;
+  if(ui.view==='closed') return `<div class="ev-head"><button class="back" data-a="home" aria-label="Retour">←</button><div class="t"><h1>Manifestations clôturées</h1><div class="date">${closedN} manifestation${closedN>1?'s':''}</div></div></div>
+    <div style="margin-bottom:12px">${lockBar()}</div>${list}`;
+  const y=new Date().getFullYear(); const ps=privYearSales(y); const pt0=ps.reduce((t,s)=>t+s.total,0);
+  const privCard=`<button class="ev priv" data-a="openPriv"><div><div class="eyebrow">Toute l’année</div><h3>Ventes particuliers</h3><div class="date">Commandes de vos clients, datées une par une</div></div>
+    <div class="foot"><div><div class="amt num">${M(pt0)}</div><div class="l-meta">${ps.length} vente${ps.length>1?'s':''} en ${y}</div></div><span class="pill">Ouvrir</span></div></button>`;
   return `<div class="home">${monthlyBanner()}
     <section class="card new-ev"><div class="eyebrow">Nouvelle fiche</div><h2 style="font-size:22px;margin-top:2px">Créer une manifestation</h2>
       <form id="newEv" autocomplete="off">
@@ -473,7 +485,11 @@ function viewHome(){
         <label class="field"><span>Date</span><input id="evDate" type="date" value="${esc(ui.newDate)}" required></label>
         <button class="btn primary" type="submit">Créer</button>
       </form></section>
-    <section><div class="home-tools"><h2 style="font-size:22px">Mes manifestations</h2><button class="btn small" data-a="products">Produits et tarifs</button></div>${evs.length?'<div style="margin-top:12px">'+lockBar()+'</div>':''}${list}</section>
+    <section><div class="home-tools"><h2 style="font-size:22px">Mes ventes</h2><button class="btn small" data-a="products">Produits et tarifs</button></div>
+      <div style="margin-top:12px">${lockBar()}</div>
+      <div class="ev-list">${privCard}</div>
+      <h3 class="eyebrow" style="margin:18px 0 0">Manifestations en cours</h3>${list}
+      <button class="btn closed-link" data-a="closedList">Manifestations clôturées (${closedN}) →</button></section>
     ${reportsCard()}
     <section class="card"><div class="eyebrow">Sauvegarde</div><h2 style="font-size:20px;margin:2px 0 6px">Vos données sont sur cet appareil</h2>
       <p class="l-meta" style="margin:0 0 12px">Téléchargez une sauvegarde après chaque marché, et gardez-la sur un autre support. Elle permet aussi de transférer vos ventes et produits vers un autre appareil.</p>
@@ -481,6 +497,12 @@ function viewHome(){
     <p class="l-meta" style="text-align:center;margin:0">Version ${APP_VERSION} · <button class="link" style="min-height:0;padding:4px" data-a="checkUpdate">Rechercher une mise à jour</button></p>
   </div>`;
 }
+const PRIV='particuliers';
+function isPriv(e){return !!e&&e.kind==='private'}
+function ensurePriv(){ if(!S.events[PRIV]){const now=Date.now(); S.events[PRIV]={id:PRIV,kind:'private',name:'Ventes particuliers',date:'',closed:false,createdAt:now,updatedAt:now,summary:{total:0,count:0}}; markPending('e:'+PRIV)} if(S.events[PRIV].deleted){S.events[PRIV].deleted=false; S.events[PRIV].updatedAt=Date.now(); markPending('e:'+PRIV)} return S.events[PRIV] }
+function saleDate(s){return s.date||ymd(new Date(s.createdAt))}
+function privYearSales(y){return activeSales(PRIV).filter(s=>saleDate(s).slice(0,4)===String(y))}
+function salesInRange(e,from,to){ if(isPriv(e)) return activeSales(e.id).filter(s=>{const d=saleDate(s);return d>=from&&d<=to}); return (e.date>=from&&e.date<=to)?activeSales(e.id):[] }
 function summaryOf(eid,e){
   const ss=activeSales(eid);
   if(ss.length || !e.summary) return {total:ss.reduce((t,s)=>t+s.total,0),count:ss.length};
@@ -489,8 +511,12 @@ function summaryOf(eid,e){
 
 function viewEvent(){
   const e=S.events[ui.eid]; const nb=activeSales(e.id).length;
-  const tabs=[['vente','Vente'],['ventes','Ventes ('+nb+')'],['depenses','Dépenses'+((e.expenses||[]).length?' ('+e.expenses.length+')':'')],['bilan',e.closed?'Bilan':'Bilan / Clôture']];
-  let body = ui.tab==='ventes'?tabSales(e):ui.tab==='bilan'?tabBilan(e):ui.tab==='depenses'?tabExpenses(e):tabVente(e);
+  const priv=isPriv(e);
+  const tabs=priv?[['vente','Vente'],['ventes','Ventes ('+nb+')'],['bilan','Bilan']]:[['vente','Vente'],['ventes','Ventes ('+nb+')'],['depenses','Dépenses'+((e.expenses||[]).length?' ('+e.expenses.length+')':'')],['bilan',e.closed?'Bilan':'Bilan / Clôture']];
+  let body = ui.tab==='ventes'?tabSales(e):ui.tab==='bilan'?(priv?tabPrivBilan(e):tabBilan(e)):(ui.tab==='depenses'&&!priv)?tabExpenses(e):tabVente(e);
+  if(priv) return `<div class="ev-head"><button class="back" data-a="home" aria-label="Retour">←</button><div class="t"><h1>Ventes particuliers</h1><div class="date">Toute l’année · chaque vente a sa propre date</div></div></div>
+   <nav class="tabs" role="tablist" style="grid-template-columns:repeat(3,minmax(0,1fr))">${tabs.map(([k,l])=>`<button role="tab" data-a="tab" data-tab="${k}" aria-selected="${ui.tab===k}">${esc(l)}</button>`).join('')}</nav>
+   ${body}`;
   return `<div class="ev-head"><button class="back" data-a="home" aria-label="Retour aux manifestations">←</button>
      <div class="t"><h1>${esc(e.name)}</h1><div class="date">${esc(longDate(e.date))}</div></div>
      <span class="pill ${e.closed?'closed':''}">${e.closed?'Journée clôturée':'En cours'}</span>
@@ -522,6 +548,7 @@ function tabVente(e){
       <div class="split-rest num" id="splitRest"></div></div>` : '';
   return `<div class="sale-grid">
     <section class="card"><div class="cart-head"><h2>Vente ${n}</h2>${d.lines.length?'<button class="link" data-a="askClear">Vider</button>':''}</div>
+      ${isPriv(e)?`<div class="priv-meta"><label class="field"><span>Date de la vente</span><input id="pvDate" type="date" value="${esc(d.date||today())}"></label><label class="field"><span>Client (facultatif)</span><input id="pvClient" type="text" placeholder="Ex. Mme Martin" value="${esc(d.client||'')}"></label></div>`:''}
       <div class="lines">${lines}</div>
       <button class="add-btn" data-a="picker">+ Ajouter un produit</button>
       <div style="text-align:right;margin-top:6px"><button class="link" data-a="products">Gérer les produits</button></div></section>
@@ -559,10 +586,10 @@ function updateTotals(){
 }
 
 function tabSales(e){
-  const ss=eventSales(e.id).slice().reverse();
+  const ss=isPriv(e)?eventSales(e.id).slice().sort((a,b)=>saleDate(b).localeCompare(saleDate(a))||b.number-a.number):eventSales(e.id).slice().reverse();
   if(!ss.length) return `<div class="empty">Aucune vente enregistrée. Les ventes validées apparaissent ici : Vente 1, Vente 2, Vente 3…</div>`;
   return `<div class="sales">${ss.map(s=>`<article class="sale ${s.cancelled?'cancelled':''}">
-     <div class="s-head"><h3>Vente ${s.number}</h3><span class="meta">${hhmm(s.createdAt)}${s.cancelled?' · annulée':''}</span><span class="mtag">${esc(payLabel(s))}</span><span class="s-total num">${eur(s.total)}</span></div>
+     <div class="s-head"><h3>Vente ${s.number}</h3><span class="meta">${isPriv(e)?frDate(saleDate(s))+(s.client?' · '+esc(s.client):''):hhmm(s.createdAt)}${s.cancelled?' · annulée':''}</span><span class="mtag">${esc(payLabel(s))}</span><span class="s-total num">${eur(s.total)}</span></div>
      <ul class="s-lines">${s.lines.map(l=>`<li><span>${l.qty} × ${esc(l.name)}${l.weight?' '+esc(l.weight):''} <span class="l-meta">(${eur(cents(l.price))})</span></span><span class="num">${eur(lineTotal(l))}</span></li>`).join('')}</ul>
      ${(!e.closed&&!s.cancelled)?`<div class="s-foot"><button class="link" data-a="askCancel" data-id="${esc(s.id)}">Annuler cette vente</button></div>`:''}
    </article>`).join('')}</div>`;
@@ -597,6 +624,28 @@ function tabExpenses(e){
       <div class="exp-total"><span>Total des dépenses</span><span class="num">${eur(expTotal(e))}</span></div>`
       :'<p class="l-meta" style="margin:0">Aucune dépense pour cette manifestation. Ajoutez par exemple l’emplacement ou le carburant.</p>'}
     </section></div>`;
+}
+function privYears(){const ys=new Set([new Date().getFullYear()]); activeSales(PRIV).forEach(s=>ys.add(+saleDate(s).slice(0,4))); return [...ys].sort((a,b)=>b-a)}
+function tabPrivBilan(e){
+  const y=ui.privYear||new Date().getFullYear(); const st=statsOf(privYearSales(y)); const avg=st.ss.length?Math.round(st.total/st.ss.length):0;
+  const months=MOIS.map((m,i)=>{const k=y+'-'+String(i+1).padStart(2,'0'); const ss=st.ss.filter(s=>saleDate(s).slice(0,7)===k); return {m,n:ss.length,t:ss.reduce((a,s)=>a+s.total,0)}});
+  const maxT=Math.max(1,...months.map(x=>x.t));
+  return `<div class="bilan">
+    <div class="chips">${privYears().map(v=>`<button type="button" data-a="privYear" data-y="${v}" style="${v===y?'border-color:var(--honey);background:var(--honey-soft)':''}">${v}</button>`).join('')}</div>
+    ${lockBar()}
+    <div class="kpis">
+      <div class="kpi main"><div class="eyebrow">Ventes particuliers ${y} TTC</div><div class="v num">${M(st.total)}</div><div class="s num">${unlocked?`HT ${eur(ht(st.total))} · TVA 5,5 % ${eur(st.total-ht(st.total))}`:'Saisissez le code pour afficher'}</div></div>
+      <div class="kpi"><div class="eyebrow">Ventes</div><div class="v num">${st.ss.length}</div><div class="s">${st.items} article${st.items>1?'s':''}</div></div>
+      <div class="kpi"><div class="eyebrow">Panier moyen</div><div class="v num">${M(avg)}</div><div class="s">par vente</div></div>
+    </div>
+    <div class="bilan-actions"><button class="btn primary" data-a="privPdf">Exporter en PDF</button>${typeof navigator.share==='function'&&!window.claude?'<button class="btn" data-a="privShare">Envoyer par mail</button>':''}<button class="btn" data-a="privXlsx">Exporter en Excel</button></div>
+    <section class="card"><h2>Mois par mois</h2><div class="tbl-wrap"><table><thead><tr><th>Mois</th><th class="r">Ventes</th><th class="r">Montant</th></tr></thead><tbody>
+      ${months.map(x=>`<tr><td style="text-transform:capitalize">${x.m}</td><td class="r num">${x.n}</td><td class="r num">${unlocked?`<span class="qty-bar" style="width:${Math.round(x.t/maxT*48)}px"></span>`:''}${M(x.t)}</td></tr>`).join('')}
+      </tbody><tfoot><tr><td>Total</td><td class="r num">${st.ss.length}</td><td class="r num">${M(st.total)}</td></tr></tfoot></table></div></section>
+    <div class="two">
+      <section class="card"><h2>Par mode de règlement</h2>${st.pay.map(p=>`<div class="payrow"><div><b>${p.m}</b><span class="n">${p.count} vente${p.count>1?'s':''}</span></div><div class="bar"><i style="width:${unlocked&&st.total?Math.round(p.total/st.total*100):0}%"></i></div><b class="num">${M(p.total)}</b></div>`).join('')}</section>
+      <section class="card"><h2>Quantités par produit</h2>${st.prods.length?`<div class="tbl-wrap"><table><tbody>${CATS.map(c=>{const ps=st.prods.filter(p=>p.cat===c); if(!ps.length) return ''; return `<tr class="cat-row"><td>${esc(c)}</td><td class="r num">${ps.reduce((a,p)=>a+p.qty,0)}</td><td class="r num">${M(ps.reduce((a,p)=>a+p.total,0))}</td></tr>`+ps.map(p=>`<tr><td>${esc(p.name)}${p.weight?` <span class="l-meta">${esc(p.weight)}</span>`:''}</td><td class="r num">${p.qty}</td><td class="r num">${M(p.total)}</td></tr>`).join('')}).join('')}</tbody></table></div>`:'<p class="l-meta">Aucune vente cette année.</p>'}</section>
+    </div></div>`;
 }
 function tabBilan(e){
   const st=stats(e.id); const maxQ=Math.max(1,...st.prods.map(p=>p.qty));
@@ -720,7 +769,7 @@ const A = {
   expChip(t){ui.expLabel=t.dataset.v; const i=document.getElementById('expLabel'); if(i){i.value=t.dataset.v; const a=document.getElementById('expAmt'); if(a) a.focus()}},
   askExpDel(t){const e=S.events[ui.eid]; const x=(e.expenses||[]).find(x=>x.id===t.dataset.id); if(!x) return; openSheet(confirmHtml('Supprimer cette dépense ?',`${x.label} : ${eur(x.amount)}`,'expDel','Supprimer','danger',x.id))},
   expDel(t){if(!guard())return; const e=S.events[ui.eid]; e.expenses=(e.expenses||[]).filter(x=>x.id!==t.dataset.id); e.updatedAt=Date.now(); markPending('e:'+e.id); closeSheet(); render(); toast('Dépense supprimée')},
-  askDelEvent(){const e=S.events[ui.eid]; if(!e) return; const n=eventSales(e.id).length, x=(e.expenses||[]).length;
+  askDelEvent(){const e=S.events[ui.eid]; if(!e||isPriv(e)) return; const n=eventSales(e.id).length, x=(e.expenses||[]).length;
     if(n && !unlocked){pin='';openSheet(pinHtml('Code requis pour supprimer une manifestation avec des ventes'));return}
     openSheet(`<h3>Supprimer « ${esc(e.name)} » ?</h3><p class="sub">${n?`Ses ${n} vente${n>1?'s':''}`:'Aucune vente'}${x?` et ${x} dépense${x>1?'s':''}`:''} seront effacées définitivement. Pensez à exporter en Excel avant si vous voulez garder une trace.</p>
       <div class="sheet-actions"><button class="btn" data-a="closeSheet">Annuler</button><button class="btn danger" data-a="delEvent">Supprimer définitivement</button></div>`)},
@@ -745,10 +794,11 @@ const A = {
     const sale={id:uid(),eventId:e.id,number:nextNumber(e.id),createdAt:now,updatedAt:now,cancelled:false,payment:d.pay,total:st.total,
       lines:d.lines.map(l=>({pid:l.pid,name:l.name,weight:l.weight||'',price:cents(l.price)/100,qty:l.qty}))};
     if(d.pay==='Espèces'&&cents(d.received)) sale.received=cents(d.received)/100;
+    if(isPriv(e)){ sale.date=d.date||today(); if((d.client||'').trim()) sale.client=d.client.trim() }
     if(d.pay===MULTI){ const parts=MODES.filter(m=>cents((d.split||{})[m])>0).map(m=>({mode:m,amount:cents(d.split[m])}));
       if(parts.length===1) sale.payment=parts[0].mode; else { sale.payment='Multiple'; sale.payments=parts; } }
     S.sales[sale.id]=sale; markPending('s:'+sale.id); touchEvent(e.id);
-    drafts[e.id]={lines:[],pay:null,received:''}; persistDrafts(); closeSheet(); render(); scrollTo(0,0);
+    drafts[e.id]={lines:[],pay:null,received:'',date:isPriv(e)?(d.date||today()):undefined}; persistDrafts(); closeSheet(); render(); scrollTo(0,0);
     toast(`Vente ${sale.number} enregistrée : ${eur(sale.total)} en ${payLabel(sale)}`);
   },
   askCancel(t){const s=S.sales[t.dataset.id]; openSheet(confirmHtml(`Annuler la vente ${s.number} ?`,`${eur(s.total)} en ${payLabel(s)}. La vente restera visible, barrée, et sortira du bilan.`,'cancelSale','Annuler la vente','danger',s.id))},
@@ -814,6 +864,8 @@ document.addEventListener('input',ev=>{
   if(t.id==='evDate'){ui.newDate=t.value;return}
   const k=t.dataset.in;
   if(k==='price'){const l=findLine(t.dataset.k); if(l){l.price=t.value; t.classList.toggle('bad',cents(l.price)<=0); persistDrafts(); updateTotals()}}
+  else if(t.id==='pvDate'){getDraft(ui.eid).date=t.value; persistDrafts()}
+  else if(t.id==='pvClient'){getDraft(ui.eid).client=t.value; persistDrafts()}
   else if(t.id==='expLabel'){ui.expLabel=t.value}
   else if(t.id==='expAmt'){ui.expAmt=t.value}
   else if(k==='split'){const d=getDraft(ui.eid); d.split=d.split||{}; d.split[t.dataset.m]=t.value; persistDrafts(); updateTotals()}
@@ -892,10 +944,13 @@ function reportFor(kind,arg){
       expenses:(e.expenses||[]).slice().sort((a,b)=>a.createdAt-b.createdAt).map(x=>({when:hhmm(x.createdAt),event:'',label:x.label,amount:x.amount})),
       file:('Bilan '+e.date+' '+e.name)} }
   const {from,to,label}=arg;
-  const evs=Object.values(S.events).filter(e=>!e.deleted&&e.date>=from&&e.date<=to).sort((a,b)=>a.date.localeCompare(b.date)||a.createdAt-b.createdAt);
-  const ss=[].concat(...evs.map(e=>activeSales(e.id)));
+  const evs=Object.values(S.events).filter(e=>!e.deleted&&salesInRange(e,from,to).length+(isPriv(e)?0:((e.date>=from&&e.date<=to)?1:0))>0).sort((a,b)=>(isPriv(a)?1:0)-(isPriv(b)?1:0)||a.date.localeCompare(b.date)||a.createdAt-b.createdAt);
+  if(arg.only){ for(let i=evs.length-1;i>=0;i--) if(evs[i].id!==arg.only) evs.splice(i,1) }
+  const SR={}; evs.forEach(e=>SR[e.id]=salesInRange(e,from,to));
+  const ss=[].concat(...evs.map(e=>SR[e.id]));
   const expenses=[].concat(...evs.map(e=>(e.expenses||[]).map(x=>({when:frDate(e.date),event:e.name,label:x.label,amount:x.amount}))));
-  return {kind,title:'Bilan '+label,subtitle:'Du '+frDate(from)+' au '+frDate(to)+' · '+evs.length+' manifestation'+(evs.length>1?'s':''),events:evs,ss,expenses,from,to,
+  const nm=evs.filter(e=>!isPriv(e)).length, np=(SR[PRIV]||[]).length;
+  return {kind,title:arg.title||('Bilan '+label),subtitle:'Du '+frDate(from)+' au '+frDate(to)+(nm||!np?' · '+nm+' manifestation'+(nm>1?'s':''):'')+(np?' · '+np+' vente'+(np>1?'s':'')+' particuliers':''),events:evs,ss,expenses,from,to,SR,
     file:('Bilan '+label+' '+from+' '+to)}
 }
 function fileName(s,ext){return s.normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^A-Za-z0-9 _-]/g,'').trim().replace(/\s+/g,'-')+'.'+ext}
@@ -937,7 +992,7 @@ async function buildPdf(r){
     y=doc.lastAutoTable.finalY+9 };
   if(r.kind==='period'){
     T('Manifestations',['Date','Manifestation','Ventes','Total TTC','Dépenses','Net'],
-      r.events.map(e=>{const s=activeSales(e.id),t=s.reduce((a,x)=>a+x.total,0),d=expTotal(e);return [frDate(e.date),e.name,String(s.length),pe(t),pe(d),pe(t-d)]})
+      r.events.map(e=>{const s=r.SR[e.id],t=s.reduce((a,x)=>a+x.total,0),d=isPriv(e)?0:expTotal(e);return [isPriv(e)?'Toute la période':frDate(e.date),e.name,String(s.length),pe(t),pe(d),pe(t-d)]})
       .concat([[{content:'TOTAL',colSpan:2,styles:{fontStyle:'bold'}},{content:String(st.ss.length),styles:{fontStyle:'bold'}},{content:pe(st.total),styles:{fontStyle:'bold'}},{content:pe(dep),styles:{fontStyle:'bold'}},{content:pe(net),styles:{fontStyle:'bold'}}]]),
       {columnStyles:{2:{halign:'right'},3:{halign:'right'},4:{halign:'right'},5:{halign:'right'}}});
   }
@@ -977,10 +1032,10 @@ async function periodXlsx(r){
   const ws1=X.utils.aoa_to_sheet(syn); ws1['!cols']=[{wch:40},{wch:12},{wch:14}];
   Object.keys(ws1).forEach(a=>{if(a[0]!=='!'&&typeof ws1[a].v==='number'&&!Number.isInteger(ws1[a].v*1)) ws1[a].z='#,##0.00 €'}); [4,5,6,9,10].forEach(R=>{const a=X.utils.encode_cell({r:R-1,c:1}); if(ws1[a]) ws1[a].z='#,##0.00 €'});
   for(let R=12;R<syn.length;R++){const a=X.utils.encode_cell({r:R,c:2}); if(ws1[a]&&typeof ws1[a].v==='number') ws1[a].z='#,##0.00 €'}
-  const ev=[['Date','Manifestation','Statut','Ventes','Total TTC','Dépenses','Net']]; r.events.forEach(e=>{const s=activeSales(e.id),t=s.reduce((a,x)=>a+x.total,0),d=expTotal(e); ev.push([frDate(e.date),e.name,e.closed?'Clôturée':'En cours',s.length,eu(t),eu(d),eu(t-d)])});
+  const ev=[['Date','Manifestation','Statut','Ventes','Total TTC','Dépenses','Net']]; r.events.forEach(e=>{const s=r.SR[e.id],t=s.reduce((a,x)=>a+x.total,0),d=expTotal(e); ev.push([frDate(e.date),e.name,e.closed?'Clôturée':'En cours',s.length,eu(t),eu(d),eu(t-d)])});
   const ws2=X.utils.aoa_to_sheet(ev); money(X,ws2,[4,5,6],1); ws2['!cols']=[{wch:11},{wch:32},{wch:10},{wch:8},{wch:13},{wch:13},{wch:13}];
   const vs=[['Date','Manifestation','Vente','Heure','Règlement','Catégorie','Produit','Poids','Prix unitaire TTC','Quantité','Total ligne TTC']];
-  r.events.forEach(e=>activeSales(e.id).forEach(s=>s.lines.forEach(l=>vs.push([frDate(e.date),e.name,s.number,hhmm(s.createdAt),payLabel(s),catOf(products().find(x=>x.id===l.pid)||{name:l.name}),l.name,l.weight||'',eu(cents(l.price)),l.qty,eu(lineTotal(l))]))));
+  r.events.forEach(e=>r.SR[e.id].forEach(s=>s.lines.forEach(l=>vs.push([frDate(isPriv(e)?saleDate(s):e.date),e.name,s.number,hhmm(s.createdAt),payLabel(s),catOf(products().find(x=>x.id===l.pid)||{name:l.name}),l.name,l.weight||'',eu(cents(l.price)),l.qty,eu(lineTotal(l))]))));
   const ws3=X.utils.aoa_to_sheet(vs); money(X,ws3,[8,10],1); ws3['!cols']=[{wch:11},{wch:28},{wch:6},{wch:6},{wch:26},{wch:18},{wch:30},{wch:8},{wch:12},{wch:8},{wch:12}];
   const dx=[['Date','Manifestation','Dépense','Montant']]; r.expenses.forEach(x=>dx.push([x.when,x.event,x.label,eu(x.amount)]));
   const ws4=X.utils.aoa_to_sheet(dx); money(X,ws4,[3],1); ws4['!cols']=[{wch:11},{wch:30},{wch:30},{wch:12}];
@@ -1015,7 +1070,7 @@ function viewReport(){
     </div>
     <div class="bilan-actions"><button class="btn primary" data-a="repPdf">Exporter en PDF</button><button class="btn" data-a="repShare">Envoyer par mail</button><button class="btn" data-a="repXlsx">Exporter en Excel</button></div>
     <section class="card"><h2>Manifestations</h2>${r.events.length?`<div class="tbl-wrap"><table><thead><tr><th>Date</th><th>Manifestation</th><th class="r">Ventes</th><th class="r">Total</th><th class="r">Net</th></tr></thead><tbody>
-      ${r.events.map(e=>{const s=activeSales(e.id),t=s.reduce((a,x)=>a+x.total,0);return `<tr><td class="num">${frDate(e.date)}</td><td>${esc(e.name)}</td><td class="r num">${s.length}</td><td class="r num">${M(t)}</td><td class="r num">${M(t-expTotal(e))}</td></tr>`}).join('')}
+      ${r.events.map(e=>{const s=r.SR[e.id],t=s.reduce((a,x)=>a+x.total,0);return `<tr><td class="num">${isPriv(e)?'Période':frDate(e.date)}</td><td>${esc(e.name)}</td><td class="r num">${s.length}</td><td class="r num">${M(t)}</td><td class="r num">${M(t-expTotal(e))}</td></tr>`}).join('')}
       </tbody></table></div>`:'<p class="l-meta">Aucune manifestation sur cette période.</p>'}</section>
     <div class="two">
       <section class="card"><h2>Par mode de règlement</h2>${st.pay.map(p=>`<div class="payrow"><div><b>${p.m}</b><span class="n">${p.count} vente${p.count>1?'s':''}</span></div><div class="bar"><i style="width:${unlocked&&st.total?Math.round(p.total/st.total*100):0}%"></i></div><b class="num">${M(p.total)}</b></div>`).join('')}</section>
@@ -1031,6 +1086,12 @@ Object.assign(A,{
   evShare(){needCode(()=>pdfAction(reportFor('event',ui.eid),'share'))},
   monthShare(){needCode(async()=>{ if(await pdfAction(reportFor('period',preset('lastMonth')),'share')){ S.monthlyDone=prevMonthKey(); persist(); render() } })},
   monthView(){A.repPreset({dataset:{k:'lastMonth'}})},
+  openPriv(){ensurePriv(); ui.view='event'; ui.eid=PRIV; ui.tab='vente'; subscribeSales(PRIV); render(); scrollTo(0,0)},
+  closedList(){unlocked=false; ui.view='closed'; render(); scrollTo(0,0)},
+  privYear(t){ui.privYear=+t.dataset.y; render()},
+  privPdf(){const y=ui.privYear||new Date().getFullYear(); needCode(()=>pdfAction(reportFor('period',{from:y+'-01-01',to:y+'-12-31',label:'particuliers '+y,title:'Ventes particuliers '+y,only:PRIV}),'download'))},
+  privShare(){const y=ui.privYear||new Date().getFullYear(); needCode(()=>pdfAction(reportFor('period',{from:y+'-01-01',to:y+'-12-31',label:'particuliers '+y,title:'Ventes particuliers '+y,only:PRIV}),'share'))},
+  privXlsx(){const y=ui.privYear||new Date().getFullYear(); needCode(()=>periodXlsx(reportFor('period',{from:y+'-01-01',to:y+'-12-31',label:'particuliers '+y,title:'Ventes particuliers '+y,only:PRIV})))},
   monthDone(){S.monthlyDone=prevMonthKey(); persist(); render()},
 });
 document.addEventListener('submit',ev=>{ if(ev.target.id!=='repForm') return; ev.preventDefault();
